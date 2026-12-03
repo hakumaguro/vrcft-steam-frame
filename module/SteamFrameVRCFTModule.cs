@@ -82,6 +82,7 @@ public class SteamFrameVRCFTModule : ExtTrackingModule
     // learned open level for SteamVR's eyelids, saved next to the config so the next start begins from it
     private readonly OpenLevelLearner _learn = new();
     private string _learnPath = "steamframe-learned.json";
+    private bool _loggedLearnPaused;
     private (float?, float?) _seenOpen;
     private long _lastGazeChanges = -1, _lastLearnSave;
     private float _loggedOpenL, _loggedOpenR;
@@ -244,6 +245,7 @@ public class SteamFrameVRCFTModule : ExtTrackingModule
             // that is not worn sends the same values over and over.
             bool learn = c.SteamVrLid.LearnOpen ?? true;
             long changes = Interlocked.Read(ref osc.GazeChanges);
+            if (learn) _learn.Observe(ol, or, nowMs);     // every update: wears and drowsiness (closed eyes send few frames)
             if (learn && changes != _lastGazeChanges && _lastGazeChanges >= 0)
             {
                 _learn.TauMs = c.SteamVrLid.LearnMinutes * 60_000.0;
@@ -430,6 +432,12 @@ public class SteamFrameVRCFTModule : ExtTrackingModule
         NoteGap(now);
         NoteEyeRate(now);
         if (_learn.Dirty && now - _lastLearnSave >= 60_000) SaveLearned(now);
+        if (_learn.Paused != _loggedLearnPaused)
+        {
+            _loggedLearnPaused = _learn.Paused;
+            FileLog(_learn.Paused ? FormattableString.Invariant($"open eyelid learning paused: eyes closed {_learn.ClosedShare:P0} of the time (drowsy or asleep)")
+                                  : "open eyelid learning resumed");
+        }
         static long Age(long now, long t) => t == 0 ? -1 : now - t;
         var status = new Dictionary<string, object?>
         {
@@ -449,6 +457,8 @@ public class SteamFrameVRCFTModule : ExtTrackingModule
                 : (_cfg.SteamVrLid.LearnOpen ?? true) && _learn.OpenL != null ? "learned"
                 : _cfg.SteamVrLid.LeftOpen != null ? "calibrated" : "adaptive",
             ["learnedOpen"] = _learn.OpenL is float lo && _learn.OpenR is float ro ? new[] { MathF.Round(lo, 3), MathF.Round(ro, 3) } : null,
+            ["learnPaused"] = _lids == "steamvr" && (_cfg.SteamVrLid.LearnOpen ?? true) ? _learn.Paused : null,
+            ["closedShare"] = _lids == "steamvr" ? Math.Round(_learn.ClosedShare, 3) : null,
             ["trace"] = _tracing,
             ["config"] = _cfgPath,
             ["startError"] = _startError,

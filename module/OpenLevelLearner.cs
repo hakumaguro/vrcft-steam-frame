@@ -16,8 +16,23 @@ public sealed class OpenLevelLearner
     /// <summary>A sample counts only while both eyes are above this raw level (blinks, closed eyes and most of a wink
     /// are left out; SteamVR's scale reads closed as 0).</summary>
     public const float IncludeAbove = 0.45f;
-    /// <summary>After this long without samples (headset off, or no new camera frames) the next ones start a new wear.</summary>
+    /// <summary>After this long without eyelid data (<see cref="Observe"/> not called: headset off, SteamVR stopped
+    /// sending) the next data starts a new wear. Not the gap between new camera frames: with closed eyes SteamVR keeps
+    /// sending but the frames stop changing for 5-10 s at a time (2026-12-01), and a night asleep was read as many new
+    /// wears, each one letting the half-open moments after it take over (learned level 0.85 -> 0.60 overnight).</summary>
     public const long GapMs = 5000;
+    /// <summary>Time constant of the closed-eye share (time-weighted, either eye below <see cref="IncludeAbove"/>).</summary>
+    public const double ClosedTauMs = 30_000;
+    /// <summary>Learning (and forgetting) pauses while the closed-eye share is above this: drowsy or asleep, the open
+    /// samples are half-open lids. Measured 2026-12-01 (30 s windows): awake 0.00-0.06, acting sleepy 0.04-0.55,
+    /// dozing 0.94-0.96. 0.12 at first: awake evenings crossed it every few minutes (12-14 %), so 0.30; asleep reads 0.7+.</summary>
+    public const double DrowsyAbove = 0.30;
+    /// <summary>A gap between updates counts at most this long toward the share (a dropout that starts on a blink would
+    /// otherwise add up to 5 s of "closed").</summary>
+    public const long MaxObserveGapMs = 300;
+    /// <summary>The pause lasts this long after the share drops below <see cref="DrowsyAbove"/> (the lids stay heavy for
+    /// a while after the eyes have stopped closing).</summary>
+    public const long DrowsyHoldMs = 60_000;
     /// <summary>The first seconds of a wear are left out: putting the headset on, adjusting it.</summary>
     public const long WarmupMs = 20_000;
     /// <summary>After a break this long (headset taken off and put on again, maybe sitting differently), the samples so
@@ -34,7 +49,13 @@ public sealed class OpenLevelLearner
 
     private readonly double[] _l = new double[Bins], _r = new double[Bins];
     private double _weight;
-    private long _lastDecay, _lastSample = long.MinValue / 2, _warmUntil;
+    private long _lastDecay, _lastSeen = long.MinValue / 2, _warmUntil, _drowsyUntil = long.MinValue / 2;
+    private double _closedShare;
+    private bool _closedNow;
+    /// <summary>Time-weighted share of the last ~<see cref="ClosedTauMs"/> with an eye closed.</summary>
+    public double ClosedShare => _closedShare;
+    /// <summary>True while learning is paused because the eyes close too much (drowsy, asleep).</summary>
+    public bool Paused { get; private set; }
     public float? OpenL { get; private set; }
     public float? OpenR { get; private set; }
     public double Weight => _weight;
@@ -57,22 +78,43 @@ public sealed class OpenLevelLearner
         Update(1f);
     }
 
-    /// <summary>One new eye-camera frame (call only when the data changed; repeated values carry no information).</summary>
-    public void Add(float rawL, float rawR, long nowMs)
+    /// <summary>The current eyelid values, on every update while fresh per-eye data comes in (repeats included): tracks
+    /// wears and the closed-eye share in real time, which new frames alone cannot (closed eyes send few of them).</summary>
+    public void Observe(float rawL, float rawR, long nowMs)
     {
-        // a new wear: skip the warm-up, and do not forget over the gap (only worn time counts), so the last wear's
-        // level stays the starting point until the new samples outweigh it (about half a minute)
-        if (nowMs - _lastSample > GapMs)
+        long gap = nowMs - _lastSeen;
+        if (gap > GapMs)
         {
+            // a new wear: skip the warm-up, and do not forget over the gap (only worn time counts), so the last wear's
+            // level stays the starting point until the new samples outweigh it (about half a minute)
             _warmUntil = nowMs + WarmupMs; _lastDecay = nowMs;
-            if (nowMs - _lastSample > NewWearMs && _weight > SeedWeight)
+            _closedShare = 0; _drowsyUntil = long.MinValue / 2;
+            if (gap > NewWearMs && _weight > SeedWeight)
             {
                 double f = SeedWeight / _weight;
                 for (int i = 0; i < Bins; i++) { _l[i] *= f; _r[i] *= f; }
                 _weight = SeedWeight;
             }
         }
-        _lastSample = nowMs;
+        else if (gap > 0)
+        {
+            double a = 1 - Math.Exp(-Math.Min(gap, MaxObserveGapMs) / ClosedTauMs);   // the last value held until now
+            _closedShare += ((_closedNow ? 1 : 0) - _closedShare) * a;
+        }
+        _lastSeen = nowMs;
+        _closedNow = rawL < IncludeAbove || rawR < IncludeAbove;
+        if (_closedShare > DrowsyAbove) _drowsyUntil = nowMs + DrowsyHoldMs;
+        bool paused = nowMs < _drowsyUntil;
+        if (paused) _lastDecay = nowMs;                        // no forgetting either: asleep for hours must not wipe the level
+        Paused = paused;
+    }
+
+    /// <summary>One new eye-camera frame (call only when the data changed; repeated values carry no information).
+    /// Call <see cref="Observe"/> first for the same values.</summary>
+    public void Add(float rawL, float rawR, long nowMs)
+    {
+        if (nowMs - _lastSeen > GapMs) Observe(rawL, rawR, nowMs);   // a caller that does not observe
+        if (Paused) return;
         if (nowMs - _lastDecay >= 1000)
         {
             double f = Math.Exp(-(nowMs - _lastDecay) / TauMs);

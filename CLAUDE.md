@@ -37,6 +37,32 @@ Eye tracking for the Steam Frame in VRChat via VRCFaceTracking (VRCFT). Read `RE
 - Not verified: whether `useOSCFace` is needed for the eyelids (`/sl/xrfb/facew/...`) or `useOSC` alone is enough.
   The translated READMEs were not updated for this.
 
+## Learner drowsy gate (2026-12-01, committed locally 2026-12-03, NOT pushed, deployed)
+
+- Headset now SteamOS 0.5.11 beta (build 20261201.6121205 since 2026-12-02; was 20261125), shm v5; PC SteamVR beta 2.19.5.
+- Retuned 2026-12-02: threshold 0.12 -> **0.30** (awake evenings crossed 0.12 every few minutes at 12-14 %), and a gap
+  between updates counts at most 300 ms toward the share (`MaxObserveGapMs`). First night with the 0.12 gate: 03:00-08:00
+  paused 95 %+, level held at 1.00. Open case: 2026-12-02 02:27-02:36 the level fell 1.00 -> 0.65 while NOT paused
+  (half-open lids that never close; this gate cannot see it), back by 03:01. Night 12-02/03 with 0.30: level 0.93-1.00;
+  06:30-07:45 the share sat at 30-32 % and learning flapped paused/resumed (thin margin; awake max seen 0.29).
+- Measured 0.5.11 build 20261125 (session `20261202-082114`): open-step false closures 3 % (0.5.8: 15 %), 2/7 blinks
+  lopsided, gaze 4.9 deg (offset+gain 2.3, repeat 2.9), jitter 0.59, vertical gain 1.15 (not stable between sessions:
+  no gaze correction). Right wink 11 % from only 2 attempts: needs `live_check.py winks` before any conclusion.
+  Build 20261201 not measured yet (user will do it later).
+- Symptom: the module log showed the learned open level sliding 0.85 -> 0.60 over a night of VR sleep (05:50-08:36),
+  jumping back to 0.74 on waking. Cause (session `sessions/20261201-learn-drowsy`, spoken awake / acting sleepy /
+  dozing / awake): with closed eyes SteamVR keeps sending but the gaze stops changing for 5-10 s, so the learner's
+  frame-gap rule read sleep as headset-off: warm-ups, and after 5 min a cap to seed weight, then half-open moments took over.
+- Fix in `OpenLevelLearner`: `Observe()` on every update with fresh per-eye lids (module calls it before `Add`); new
+  wear = no data for 5 s (not no new frames). Time-weighted closed share (either eye < 0.45, tau 30 s): above 0.30 ->
+  learning AND forgetting pause, until 60 s after it drops. Measured 30 s windows: awake 0.00-0.06, acting sleepy
+  0.04-0.55, dozing 0.94-0.96. Status `learnPaused`, `closedShare`; log lines "learning paused / resumed".
+- Replay (`replay night <dir> 8 0.85 0.84`, `replay awakepause <dirs>`): new learner holds 0.853/0.842 through a
+  synthetic 8 h night; never paused while awake; paused 70-100 % of calibration sessions (fine: calibration reseeds).
+  The synthetic night does not reproduce the old downward drift (its gaps are < 5 min), only that the new one holds.
+- Rollback: `sessions/20261201-learn-drowsy/SteamFrameVRCFTModule-before-drowsy.dll` (+ learned json, old learner source).
+- To check: the log after the next VR sleep (pauses, level on waking within ~0.05 of the evening's).
+
 ## v0.3.1 (2026-11-10, released)
 
 - GitHub issue #1 (halobtw, 2026-10-28): Advanced > 1 failed with "cannot log in ... with the key" although their SSH
