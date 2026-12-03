@@ -37,7 +37,7 @@ Eye tracking for the Steam Frame in VRChat via VRCFaceTracking (VRCFT). Read `RE
 - Not verified: whether `useOSCFace` is needed for the eyelids (`/sl/xrfb/facew/...`) or `useOSC` alone is enough.
   The translated READMEs were not updated for this.
 
-## Learner drowsy gate (2026-12-01, pushed 2026-12-03 to steamvr-eyelids, deployed, not released)
+## Learner drowsy gate (2026-12-01; released as v0.3.3 on 2026-12-03, notes in dist/release-notes-0.3.3.md)
 
 - Headset now SteamOS 0.5.11 beta (build 20261201.6121205 since 2026-12-02; was 20261125), shm v5; PC SteamVR beta 2.19.5.
 - Retuned 2026-12-02: threshold 0.12 -> **0.30** (awake evenings crossed 0.12 every few minutes at 12-14 %), and a gap
