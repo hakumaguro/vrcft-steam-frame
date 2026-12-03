@@ -37,7 +37,7 @@ Eye tracking for the Steam Frame in VRChat via VRCFaceTracking (VRCFT). Read `RE
 - Not verified: whether `useOSCFace` is needed for the eyelids (`/sl/xrfb/facew/...`) or `useOSC` alone is enough.
   The translated READMEs were not updated for this.
 
-## Learner drowsy gate (2026-12-01, committed locally 2026-12-03, NOT pushed, deployed)
+## Learner drowsy gate (2026-12-01, pushed 2026-12-03 to steamvr-eyelids, deployed, not released)
 
 - Headset now SteamOS 0.5.11 beta (build 20261201.6121205 since 2026-12-02; was 20261125), shm v5; PC SteamVR beta 2.19.5.
 - Retuned 2026-12-02: threshold 0.12 -> **0.30** (awake evenings crossed 0.12 every few minutes at 12-14 %), and a gap
@@ -48,7 +48,11 @@ Eye tracking for the Steam Frame in VRChat via VRCFaceTracking (VRCFT). Read `RE
 - Measured 0.5.11 build 20261125 (session `20261202-082114`): open-step false closures 3 % (0.5.8: 15 %), 2/7 blinks
   lopsided, gaze 4.9 deg (offset+gain 2.3, repeat 2.9), jitter 0.59, vertical gain 1.15 (not stable between sessions:
   no gaze correction). Right wink 11 % from only 2 attempts: needs `live_check.py winks` before any conclusion.
-  Build 20261201 not measured yet (user will do it later).
+  Build 20261201 measured 2026-12-03 (session `20261203-201841`, config not applied): open levels L 0.91 / R 0.91,
+  gaze 2.6 deg (offset 2.4, offset+gain 2.7, repeat 2.8: still no gaze correction), jitter 1.39 (was 0.59), 4/4 blinks
+  lopsided (median 176, max 192 ms; coupleMs 180 + hold cover them), wink_right in the protocol FAIL (other eye 0.59).
+  `live_check.py winks` right after: left wink 83 %, right wink 62 % of the hold, blinks 4 both + 1 one eye: within
+  the earlier ranges (76 / 72, 67 / 36, mirror 64-96 %). The patch is fine; nothing to change.
 - Symptom: the module log showed the learned open level sliding 0.85 -> 0.60 over a night of VR sleep (05:50-08:36),
   jumping back to 0.74 on waking. Cause (session `sessions/20261201-learn-drowsy`, spoken awake / acting sleepy /
   dozing / awake): with closed eyes SteamVR keeps sending but the gaze stops changing for 5-10 s, so the learner's
